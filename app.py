@@ -2,16 +2,18 @@
 
 실행: python -m streamlit run app.py
 
-처음에는 무작위로 고른 상품만 보여 준다. 여러분이 할 일은 두 가지다.
-1. 왼쪽에서 내가 만든 검색 방식(미션 3, 미션 4)을 고른다.
-2. 아래 [미션 5] 자리에서 answer.py의 answer()를 불러 AI 답을 보여 준다.
+질문을 넣으면 answer.py의 answer()가 검색 → 근거 모으기 → LLM 답 쓰기를 하고,
+화면에는 AI 답과 근거로 쓴 상품 3개를 보여 준다.
+LLM 없이 화면만 확인하려면: FAKE_LLM=1 python -m streamlit run app.py
 """
 
 import csv
-import importlib
+import subprocess
 from pathlib import Path
 
 import streamlit as st
+
+from answer import answer
 
 ROOT = Path(__file__).resolve().parent
 
@@ -41,17 +43,22 @@ st.set_page_config(page_title="상품 검색 챗봇", page_icon="🛍️")
 st.title("🛍️ 상품 검색 챗봇")
 
 names = sorted(p.stem for p in (ROOT / "search").glob("*.py") if p.stem != "__init__")
-search_name = st.sidebar.selectbox("검색 방식", names, format_func=lambda n: SEARCH_LABELS.get(n, n))
+default = names.index("my_best") if "my_best" in names else 0  # 처음에는 가장 잘 찾는 검색을 고른다
+search_name = st.sidebar.selectbox(
+    "검색 방식", names, index=default, format_func=lambda n: SEARCH_LABELS.get(n, n)
+)
 
 question = st.text_input("무엇을 찾으세요?", placeholder="예: 여름에 입기 시원한 바지")
 
 if question:
-    search = importlib.import_module(f"search.{search_name}").search
-    found = list(dict.fromkeys(search(question, k=12)))[:3]
-
     st.subheader("AI 답변")
-    # [미션 5] answer.py의 answer(search_name, question)를 불러 답을 보여 준다.
-    st.info("아직 AI를 연결하지 않았습니다. 미션 5에서 이 자리에 답이 나오게 만드세요.")
+    try:
+        with st.spinner("상품을 찾고 답을 쓰는 중..."):
+            text, found = answer(search_name, question)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as error:
+        st.error(f"AI를 부르지 못했습니다. 터미널에서 `claude` 로그인을 확인하세요. ({error})")
+        st.stop()
+    st.write(text)
 
     st.subheader("참고한 상품")
     show_products(found)
